@@ -2,15 +2,86 @@ name: xpTag
 permissions:
   contents: write
   issues: write
+  pull-requests: read
+concurrency:
+  group: xptag
 on:
   pull_request:
     types: [closed]
+  workflow_run:
+    workflows: [xpBuild]
+    types: [completed]
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.r.outputs.go }}
+      merge_sha: ${{ steps.r.outputs.merge_sha }}
+      pr_number: ${{ steps.r.outputs.pr_number }}
+    steps:
+      -
+        name: Resolve merged release:tag PR with green checks
+        id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUM: ${{ github.event.pull_request.number || '' }}
+          WFR_EVENT: ${{ github.event.workflow_run.event || '' }}
+          WFR_CONCLUSION: ${{ github.event.workflow_run.conclusion || '' }}
+          WFR_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: |
+          set -euo pipefail
+          echo "go=false" >> "$GITHUB_OUTPUT"
+          # a tag is created only for a merged release:tag PR whose head
+          # checks are complete and green. pull_request-closed fires at
+          # merge — if checks are still pending, defer: xpBuild finishing
+          # fires workflow_run and retries the same decision
+          if [ "${EVENT_NAME}" = workflow_run ]; then
+            [ "${WFR_CONCLUSION}" = success ] || { echo "xpBuild concluded '${WFR_CONCLUSION}' — not tagging"; exit 0; }
+            [ "${WFR_EVENT}" = pull_request ] || { echo "xpBuild run came from '${WFR_EVENT}' — not a PR gate event"; exit 0; }
+            PR_NUMS=$(jq -r '.[]?.number' <<<"${WFR_PRS}" 2>/dev/null || true)
+          else
+            PR_NUMS="${PR_NUM}"
+          fi
+          for PR in ${PR_NUMS}; do
+            PJ=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}")
+            [ "$(jq -r .merged <<<"${PJ}")" = true ] || { echo "PR #${PR}: not merged"; continue; }
+            [ "$(jq -r .base.ref <<<"${PJ}")" = xpro ] || { echo "PR #${PR}: base is not xpro"; continue; }
+            [ "$(jq -r '[.labels[].name] | index("release:tag") != null' <<<"${PJ}")" = true ] || { echo "PR #${PR}: no release:tag label"; continue; }
+            HEAD=$(jq -r .head.sha <<<"${PJ}")
+            MERGE_SHA=$(jq -r .merge_commit_sha <<<"${PJ}")
+            # already tagged (merge raced the last check's completion, or rerun)
+            TAG=$(gh api "repos/${GITHUB_REPOSITORY}/contents/.github/release-tag.json?ref=${MERGE_SHA}" --jq .content 2>/dev/null | base64 -d | jq -r '.tag // empty' 2>/dev/null || true)
+            if [ -n "${TAG}" ] && gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --silent 2>/dev/null; then
+              echo "PR #${PR}: tag ${TAG} already exists — nothing to do"
+              continue
+            fi
+            RUNS=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD}/check-runs?per_page=100")
+            PENDING=$(jq -r '[.check_runs[] | select(.status != "completed")] | length' <<<"${RUNS}")
+            FAILED=$(jq -r '[.check_runs[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] | length' <<<"${RUNS}")
+            if [ "${FAILED}" -gt 0 ]; then
+              echo "::warning::PR #${PR}: ${FAILED} check(s) failed — not tagging ${MERGE_SHA}"
+              gh pr comment "${PR}" --body "release:tag skipped — PR checks did not pass, so the tag was not created. fix forward with a new release:tag PR." || true
+              continue
+            fi
+            if [ "${PENDING}" -gt 0 ]; then
+              echo "PR #${PR}: ${PENDING} check(s) pending — deferring to the check-completion event"
+              continue
+            fi
+            {
+              echo "go=true"
+              echo "merge_sha=${MERGE_SHA}"
+              echo "pr_number=${PR}"
+            } >> "$GITHUB_OUTPUT"
+            echo "PR #${PR}: merged with green checks — tagging ${MERGE_SHA}"
+            exit 0
+          done
   tag:
-    if: ${{ github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'xpro' && contains(github.event.pull_request.labels.*.name, 'release:tag') }}
-    uses: externpro/externpro/.github/workflows/tag-release.yml@26.01.4
+    needs: resolve
+    if: needs.resolve.outputs.go == 'true'
+    uses: externpro/externpro/.github/workflows/tag-release.yml@26.02.7
     with:
-      merge_sha: ${{ github.event.pull_request.merge_commit_sha }}
-      pr_number: ${{ github.event.pull_request.number }}
+      merge_sha: ${{ needs.resolve.outputs.merge_sha }}
+      pr_number: ${{ fromJSON(needs.resolve.outputs.pr_number) }}
     secrets:
       automation_token: ${{ secrets.XPRO_TOKEN }}
