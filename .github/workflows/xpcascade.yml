@@ -1,0 +1,25 @@
+name: xpCascade seed
+# on release publish, tell the externpro cascade coordinator about it —
+# fire always; the coordinator decides whether a cascade is needed
+permissions:
+  contents: read
+on:
+  release:
+    types: [published]
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Dispatch cascade-seed to externpro
+        env:
+          GH_TOKEN: ${{ secrets.XPRO_TOKEN }}
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::warning::secrets.XPRO_TOKEN not set — release ${{ github.event.release.tag_name }} not reported to the cascade coordinator"
+            exit 0
+          fi
+          gh api repos/externpro/externpro/dispatches \
+            -f event_type=cascade-seed \
+            -f "client_payload[node]=${{ github.event.repository.name }}" \
+            -f "client_payload[tag]=${{ github.event.release.tag_name }}"

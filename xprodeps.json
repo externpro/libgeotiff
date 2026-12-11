@@ -1,0 +1,15 @@
+{
+  "format_version": 1,
+  "catalog": "externpro/libgeotiff",
+  "pins_sha256": "61c6ed1c1ff9af63f23fc0c2539387f9beee2adf0c90b0fd9e1d1bbe99793040",
+  "aliases": {"BZip2": "bzip2", "Boost": "boost", "CURL": "curl", "Ceres": "ceres-solver", "EXPAT": "libexpat", "Eigen3": "eigen", "GEOS": "geos", "GLEW": "glew", "GTest": "googletest", "HDF5": "hdf5", "Jasper": "jasper", "LibSSH2": "libssh2", "Libssh2": "libssh2", "Lua": "lua", "OpenSSL": "openssl", "Patch": "patch", "Protobuf": "protobuf", "ZLIB": "zlib", "wx": "wxWidgets", "wxwidgets": "wxWidgets"},
+  "nodes": {
+    "libgeotiff": {"repo": "github.com/externpro/libgeotiff", "tag": "xpv1.2.4.6", "manifest_sha256": "d1d6b0c94fe2db5998f22da380341db766d625734320a635a98fa2d6527b8c8c", "origin": "catalog", "desc": "georeferencing info embedded within TIFF file", "license": "[MIT](https://github.com/OSGeo/libgeotiff/blob/master/libgeotiff/LICENSE 'MIT License or public domain')", "web": "http://trac.osgeo.org/geotiff/ 'GeoTIFF trac website'", "upstream": "github.com/OSGeo/libgeotiff", "xpdiff": "intro", "base": "1.2.4"},
+    "wxWidgets": {"repo": "github.com/externpro/wxWidgets", "tag": "xpv3.1.0.9", "manifest_sha256": "86ceef17fc83b6bca577f2aa8290f0b51388706381e63d13101bafd99c8cc14c", "origin": "catalog", "desc": "Cross-Platform C++ GUI Library", "license": "[wxWindows](https://wxwidgets.org/about/licence/ 'essentially LGPL with an exception')", "web": "http://wxwidgets.org/", "upstream": "github.com/wxWidgets/wxWidgets", "xpdiff": "intro[msw], native[unix]", "base": "v3.1.0"},
+    "OpenGL": {"repo": "github.com/externpro/OpenGL", "tag": "xpv1.0.1", "manifest_sha256": "6cc41479a736f2354390aaa7fdf0ba0987c8675c1aa2ccbec730ea6454583769", "origin": "catalog", "desc": "Finds the OpenGL and OpenGL Utility Library (GLU)", "license": "[SGI-OpenGL](https://spdx.org/licenses/SGI-OpenGL.html 'SGI OpenGL License')", "web": "https://cmake.org/cmake/help/latest/module/FindOpenGL.html", "xpdiff": "bin", "base": "v0"}
+  },
+  "edges": [
+    {"dependent": "libgeotiff", "dependency": "wxWidgets", "kind": "dep", "expected": {"repo": "github.com/externpro/wxWidgets", "tag": "xpv3.1.0.9", "manifest_sha256": "86ceef17fc83b6bca577f2aa8290f0b51388706381e63d13101bafd99c8cc14c"}, "mismatch": false},
+    {"dependent": "wxWidgets", "dependency": "OpenGL", "kind": "pvt_dep", "expected": {"repo": "github.com/externpro/OpenGL", "tag": "xpv1.0.1", "manifest_sha256": "6cc41479a736f2354390aaa7fdf0ba0987c8675c1aa2ccbec730ea6454583769"}, "mismatch": false}
+  ]
+}
