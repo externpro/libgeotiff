@@ -78,6 +78,6 @@ jobs:
           # accumulate across attempts (the run-level artifact listing
           # merges them), so release-from-build sees a complete set even
           # when a tag build took several tries
-          gh run rerun "${RUN_ID}" --failed \
+          gh run rerun "${RUN_ID}" -R "${GITHUB_REPOSITORY}" --failed \
             && echo "re-queued ${CANC} cancelled macOS job(s) (attempt $(( ATTEMPT + 1 )))" \
             || echo "::warning::rerun rejected — run may already be re-queued"
