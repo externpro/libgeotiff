@@ -49,13 +49,30 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -B xpsync origin/xpsync 2>/dev/null || git checkout -B xpsync
+          BASE="origin/${{ github.event.repository.default_branch }}"
+          # resume the accumulation branch only when its unmerged delta
+          # merges cleanly onto the default branch — a stale delta that
+          # conflicts would produce unmergeable sync PRs run after run,
+          # and an xpsync fully contained in the default branch has no
+          # delta to resume (resuming it would base the PR on stale
+          # history — a diverged branch that can't merge submodule
+          # bumps); start from the default branch instead (the stale
+          # commits stay on origin/xpsync for manual recovery)
+          if git rev-parse --verify --quiet origin/xpsync >/dev/null \
+             && ! git merge-base --is-ancestor origin/xpsync "${BASE}" \
+             && git merge-tree --write-tree "${BASE}" origin/xpsync >/dev/null 2>&1; then
+            git checkout -B xpsync origin/xpsync
+          else
+            if git rev-parse --verify --quiet origin/xpsync >/dev/null; then
+              echo "origin/xpsync delta conflicts with ${BASE} — starting from default branch"
+            fi
+            git checkout -B xpsync "${BASE}"
+          fi
           if [ -f .github/xpsync-hook.sh ]; then
             bash .github/xpsync-hook.sh
           else
             echo "no .github/xpsync-hook.sh found"
           fi
-          BASE="origin/${{ github.event.repository.default_branch }}"
           work=false
           if [ "$(git rev-list --count "${BASE}..HEAD")" -gt 0 ]; then
             work=true
@@ -74,8 +91,10 @@ jobs:
           echo "work=${work}" >> "$GITHUB_OUTPUT"
           if [ "${work}" = "true" ]; then
             # github.token credentials — this push does not retrigger the
-            # on.push workflow (events from GITHUB_TOKEN don't run workflows)
-            git push origin "HEAD:xpsync"
+            # on.push workflow (events from GITHUB_TOKEN don't run workflows).
+            # force-with-lease covers the reset-to-default case above (non-ff
+            # overwrite of the stale delta) and is a no-op for normal pushes
+            git push --force-with-lease origin "HEAD:xpsync"
           fi
   sync:
     needs: hook

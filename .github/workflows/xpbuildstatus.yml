@@ -1,0 +1,35 @@
+name: xpBuildStatus
+permissions:
+  actions: read
+  checks: write
+on:
+  workflow_run:
+    workflows: [xpBuild]
+    types: [completed]
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Post xpbuild-status check for the completed run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          # required checks name contexts — xpBuild's matrix job names churn
+          # with compiler-image bumps and platform sets differ per repo, so
+          # this posts one stable 'xpbuild-status' check that branch
+          # protection can require fleet-wide: green iff every job in the
+          # completed xpBuild run succeeded or was skipped
+          BAD=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | length')
+          CONCL=success
+          [ "${BAD}" -eq 0 ] || CONCL=failure
+          gh api "repos/${GITHUB_REPOSITORY}/check-runs" -X POST \
+            -f name=xpbuild-status -f head_sha="${SHA}" \
+            -f status=completed -f conclusion="${CONCL}" \
+            -f details_url="${RUN_URL}" --silent
+          echo "xpbuild-status=${CONCL} (${BAD} non-green jobs) on ${SHA}"
