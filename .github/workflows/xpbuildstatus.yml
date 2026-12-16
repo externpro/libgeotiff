@@ -37,7 +37,10 @@ jobs:
             echo "attempt ${CUR} already in flight — verdict deferred to its completion"
             exit 0
           fi
-          BAD=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" \
+          # read the completed ATTEMPT's own jobs — during a re-queue
+          # transition the run-level jobs endpoint can transiently
+          # return an empty or stale set; attempts/{n}/jobs is immutable
+          BAD=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/attempts/${ATTEMPT}/jobs?per_page=100" \
             --jq '[.jobs[] | select(.name != "xpbuild-status" and .conclusion != "success" and .conclusion != "skipped")] | length')
           CONCL=success
           [ "${BAD}" -eq 0 ] || CONCL=failure
@@ -60,6 +63,7 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_CONCL: ${{ github.event.workflow_run.conclusion }}
           CREATED: ${{ github.event.workflow_run.created_at }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
           # GitHub cancels hosted-runner jobs it cannot acquire ("not
@@ -74,7 +78,10 @@ jobs:
           #    (a cancelled sibling of a real failure stays down too)
           [ "${RUN_CONCL}" != "cancelled" ] \
             || { echo "run itself cancelled — human abort, not re-queuing"; exit 0; }
-          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" > jobs.json
+          # the completed attempt's own listing — immutable; the
+          # run-level jobs endpoint can transiently return an empty
+          # or stale set during a re-queue transition
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/attempts/${ATTEMPT}/jobs?per_page=100" > jobs.json
           CANC=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.name | startswith("macos")))] | length' jobs.json)
           OCANC=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.name | startswith("macos") | not) and .name != "xpbuild-status")] | length' jobs.json)
           FAIL=$(jq '[.jobs[] | select((.conclusion == "failure" or .conclusion == "timed_out") and .name != "xpbuild-status")] | length' jobs.json)
@@ -84,11 +91,11 @@ jobs:
           AGE_S=$(( $(date +%s) - $(date -d "${CREATED}" +%s) ))
           [ "${AGE_S}" -lt $(( MAX_AGE_H * 3600 )) ] \
             || { echo "run older than ${MAX_AGE_H}h — giving up (${CANC} cancelled job(s) left)"; exit 0; }
-          ATTEMPT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq '.run_attempt')
+          CUR=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq '.run_attempt')
           # rerun --failed replays just the cancelled jobs; artifacts
           # accumulate across attempts (the run-level artifact listing
           # merges them), so release-from-build sees a complete set even
           # when a tag build took several tries
           gh run rerun "${RUN_ID}" -R "${GITHUB_REPOSITORY}" --failed \
-            && echo "re-queued ${CANC} cancelled macOS job(s) (attempt $(( ATTEMPT + 1 )))" \
+            && echo "re-queued ${CANC} cancelled macOS job(s) (attempt $(( CUR + 1 )))" \
             || echo "::warning::rerun rejected — run may already be re-queued"
