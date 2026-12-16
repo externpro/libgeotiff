@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "catalog": "externpro/libgeotiff",
-  "pins_sha256": "61c6ed1c1ff9af63f23fc0c2539387f9beee2adf0c90b0fd9e1d1bbe99793040",
+  "pins_sha256": "03da983494015b564059e71b6f9d2d04afb09a3aeab792d60926db9ed8758063",
   "aliases": {"BZip2": "bzip2", "Boost": "boost", "CURL": "curl", "Ceres": "ceres-solver", "EXPAT": "libexpat", "Eigen3": "eigen", "GEOS": "geos", "GLEW": "glew", "GTest": "googletest", "HDF5": "hdf5", "Jasper": "jasper", "LibSSH2": "libssh2", "Libssh2": "libssh2", "Lua": "lua", "OpenSSL": "openssl", "Patch": "patch", "Protobuf": "protobuf", "ZLIB": "zlib", "wx": "wxWidgets", "wxwidgets": "wxWidgets"},
   "nodes": {
     "libgeotiff": {"repo": "github.com/externpro/libgeotiff", "tag": "xpv1.2.4.6", "manifest_sha256": "d1d6b0c94fe2db5998f22da380341db766d625734320a635a98fa2d6527b8c8c", "origin": "catalog", "desc": "georeferencing info embedded within TIFF file", "license": "[MIT](https://github.com/OSGeo/libgeotiff/blob/master/libgeotiff/LICENSE 'MIT License or public domain')", "web": "http://trac.osgeo.org/geotiff/ 'GeoTIFF trac website'", "upstream": "github.com/OSGeo/libgeotiff", "xpdiff": "intro", "base": "1.2.4"},
