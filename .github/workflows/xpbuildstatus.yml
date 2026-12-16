@@ -23,9 +23,11 @@ jobs:
           # with compiler-image bumps and platform sets differ per repo, so
           # this posts one stable 'xpbuild-status' check that branch
           # protection can require fleet-wide: green iff every job in the
-          # completed xpBuild run succeeded or was skipped
+          # completed xpBuild run succeeded or was skipped. a previously
+          # posted xpbuild-status check-run shows up in the run's jobs
+          # listing — exclude it or one failure post could never recover
           BAD=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | length')
+            --jq '[.jobs[] | select(.name != "xpbuild-status" and .conclusion != "success" and .conclusion != "skipped")] | length')
           CONCL=success
           [ "${BAD}" -eq 0 ] || CONCL=failure
           gh api "repos/${GITHUB_REPOSITORY}/check-runs" -X POST \
@@ -33,3 +35,49 @@ jobs:
             -f status=completed -f conclusion="${CONCL}" \
             -f details_url="${RUN_URL}" --silent
           echo "xpbuild-status=${CONCL} (${BAD} non-green jobs) on ${SHA}"
+  retry:
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    env:
+      MAX_AGE_H: '24' # stop re-queuing a run older than this — a forgotten PR must not loop forever
+    steps:
+      -
+        name: Re-queue capacity-cancelled jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_CONCL: ${{ github.event.workflow_run.conclusion }}
+          CREATED: ${{ github.event.workflow_run.created_at }}
+        run: |
+          set -euo pipefail
+          # GitHub cancels hosted-runner jobs it cannot acquire ("not
+          # acquired by Runner of type hosted even after multiple
+          # attempts") — a capacity artifact, not breakage; the job is
+          # cancelled but the run still reports failure. re-queue those
+          # runs until they land or the run ages out. skipped when:
+          #  - the RUN was cancelled (a human pressed Cancel)
+          #  - any non-macOS job was cancelled (a mid-flight user
+          #    cancel kills in-flight jobs too)
+          #  - any job FAILED — real breakage is never auto-retried
+          #    (a cancelled sibling of a real failure stays down too)
+          [ "${RUN_CONCL}" != "cancelled" ] \
+            || { echo "run itself cancelled — human abort, not re-queuing"; exit 0; }
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" > jobs.json
+          CANC=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.name | startswith("macos")))] | length' jobs.json)
+          OCANC=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.name | startswith("macos") | not) and .name != "xpbuild-status")] | length' jobs.json)
+          FAIL=$(jq '[.jobs[] | select((.conclusion == "failure" or .conclusion == "timed_out") and .name != "xpbuild-status")] | length' jobs.json)
+          [ "${CANC}" -gt 0 ] || { echo "no cancelled macOS jobs — nothing to re-queue"; exit 0; }
+          [ "${OCANC}" -eq 0 ] || { echo "${OCANC} non-macOS job(s) cancelled — human abort, not re-queuing"; exit 0; }
+          [ "${FAIL}" -eq 0 ] || { echo "${FAIL} failed job(s) — real breakage, not re-queuing"; exit 0; }
+          AGE_S=$(( $(date +%s) - $(date -d "${CREATED}" +%s) ))
+          [ "${AGE_S}" -lt $(( MAX_AGE_H * 3600 )) ] \
+            || { echo "run older than ${MAX_AGE_H}h — giving up (${CANC} cancelled job(s) left)"; exit 0; }
+          ATTEMPT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq '.run_attempt')
+          # rerun --failed replays just the cancelled jobs; artifacts
+          # accumulate across attempts (the run-level artifact listing
+          # merges them), so release-from-build sees a complete set even
+          # when a tag build took several tries
+          gh run rerun "${RUN_ID}" --failed \
+            && echo "re-queued ${CANC} cancelled macOS job(s) (attempt $(( ATTEMPT + 1 )))" \
+            || echo "::warning::rerun rejected — run may already be re-queued"
