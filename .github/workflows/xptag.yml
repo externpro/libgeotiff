@@ -40,6 +40,11 @@ jobs:
             [ "${WFR_CONCLUSION}" = success ] || { echo "xpBuild concluded '${WFR_CONCLUSION}' — not tagging"; exit 0; }
             [ "${WFR_EVENT}" = pull_request ] || { echo "xpBuild run came from '${WFR_EVENT}' — not a PR gate event"; exit 0; }
             PR_NUMS=$(jq -r '.[]?.number' <<<"${WFR_PRS}" 2>/dev/null || true)
+            if [ -z "${PR_NUMS}" ]; then
+              # a PR merged before its checks finished: pull_requests is
+              # empty once the PR closes — resolve it via the run's head sha
+              PR_NUMS=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${{ github.event.workflow_run.head_sha }}/pulls" --jq '.[].number' 2>/dev/null || true)
+            fi
           else
             PR_NUMS="${PR_NUM}"
           fi
