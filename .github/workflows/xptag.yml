@@ -62,8 +62,14 @@ jobs:
               continue
             fi
             RUNS=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD}/check-runs?per_page=100")
-            PENDING=$(jq -r '[.check_runs[] | select(.status != "completed")] | length' <<<"${RUNS}")
-            FAILED=$(jq -r '[.check_runs[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] | length' <<<"${RUNS}")
+            # exclude this run's own check suite — a pull_request-closed
+            # resolve registers its jobs on the head sha and would count
+            # itself pending, dead-deferring every tag minted at merge.
+            # exclude xpbuild-status too: it's a mirror of the run's own
+            # jobs and a stale post can outlive the attempt it describes
+            SELF=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq '.check_suite_id')
+            PENDING=$(jq -r --argjson self "${SELF}" '[.check_runs[] | select(.status != "completed" and .name != "xpbuild-status" and .check_suite.id != $self)] | length' <<<"${RUNS}")
+            FAILED=$(jq -r --argjson self "${SELF}" '[.check_runs[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral" and .name != "xpbuild-status" and .check_suite.id != $self)] | length' <<<"${RUNS}")
             if [ "${FAILED}" -gt 0 ]; then
               echo "::warning::PR #${PR}: ${FAILED} check(s) failed — not tagging ${MERGE_SHA}"
               gh pr comment "${PR}" --body "release:tag skipped — PR checks did not pass, so the tag was not created. fix forward with a new release:tag PR." || true
