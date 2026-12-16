@@ -17,6 +17,7 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
           # required checks name contexts — xpBuild's matrix job names churn
@@ -26,6 +27,16 @@ jobs:
           # completed xpBuild run succeeded or was skipped. a previously
           # posted xpbuild-status check-run shows up in the run's jobs
           # listing — exclude it or one failure post could never recover
+          # verdict only for the latest attempt: a re-queue (our retry job,
+          # or a manual rerun) makes this run's job listing transiently
+          # show the last attempt's conclusions — posting then lies both
+          # ways (green on a re-queued run, red on a healed one). the
+          # newest attempt's own completion posts the real verdict
+          CUR=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq '.run_attempt')
+          if [ "${CUR}" -gt "${ATTEMPT}" ]; then
+            echo "attempt ${CUR} already in flight — verdict deferred to its completion"
+            exit 0
+          fi
           BAD=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" \
             --jq '[.jobs[] | select(.name != "xpbuild-status" and .conclusion != "success" and .conclusion != "skipped")] | length')
           CONCL=success
