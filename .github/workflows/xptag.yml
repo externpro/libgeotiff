@@ -1,4 +1,5 @@
 name: xpTag
+# docs: keep .github/docs/caller-workflows.md (in externpro) in sync when triggers/inputs change
 permissions:
   contents: write
   issues: write
@@ -90,7 +91,7 @@ jobs:
   tag:
     needs: resolve
     if: needs.resolve.outputs.go == 'true'
-    uses: externpro/externpro/.github/workflows/tag-release.yml@26.02.7
+    uses: externpro/externpro/.github/workflows/tag-release.yml@26.02.8
     with:
       merge_sha: ${{ needs.resolve.outputs.merge_sha }}
       pr_number: ${{ fromJSON(needs.resolve.outputs.pr_number) }}

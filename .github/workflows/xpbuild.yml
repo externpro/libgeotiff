@@ -1,4 +1,5 @@
 name: xpBuild
+# docs: keep .github/docs/caller-workflows.md (in externpro) in sync when triggers/inputs change
 permissions:
   contents: read
   pull-requests: write
@@ -14,15 +15,15 @@ jobs:
       contents: read
       pull-requests: write
       packages: write
-    uses: externpro/externpro/.github/workflows/build-linux.yml@26.02.7
+    uses: externpro/externpro/.github/workflows/build-linux.yml@26.02.8
     secrets:
       automation_token: ${{ secrets.GHCR_TOKEN }}
     with: {}
   macos:
-    uses: externpro/externpro/.github/workflows/build-macos.yml@26.02.7
+    uses: externpro/externpro/.github/workflows/build-macos.yml@26.02.8
     secrets: inherit
     with: {}
   windows:
-    uses: externpro/externpro/.github/workflows/build-windows.yml@26.02.7
+    uses: externpro/externpro/.github/workflows/build-windows.yml@26.02.8
     secrets: inherit
     with: {}
