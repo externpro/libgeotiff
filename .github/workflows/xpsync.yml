@@ -1,4 +1,5 @@
 name: xpSync externpro
+# docs: keep .github/docs/caller-workflows.md (in externpro) in sync when triggers/inputs change
 permissions:
   contents: write
   pull-requests: write
