@@ -1,0 +1,99 @@
+name: xpGate
+# docs: keep .github/docs/caller-workflows.md (in externpro) in sync when triggers/inputs change
+permissions:
+  actions: read
+  checks: write
+  contents: read
+  issues: write
+  pull-requests: read
+on:
+  pull_request:
+    types: [closed]
+  workflow_run:
+    workflows: [xpBuild]
+    types: [completed]
+jobs:
+  report:
+    if: github.event_name == 'workflow_run'
+    concurrency:
+      group: xpgate-report-${{ github.event.workflow_run.id }}
+    permissions:
+      actions: read
+      checks: write
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Post xpbuild-status check for the completed run
+        uses: externpro/externpro/.github/actions/build-report@main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          run_id: ${{ github.event.workflow_run.id }}
+          sha: ${{ github.event.workflow_run.head_sha }}
+          run_url: ${{ github.event.workflow_run.html_url }}
+          attempt: ${{ github.event.workflow_run.run_attempt }}
+  retry:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion != 'success'
+    concurrency:
+      group: xpgate-retry-${{ github.event.workflow_run.id }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    env:
+      MAX_AGE_H: '24' # stop re-queuing a run older than this — a forgotten PR must not loop forever
+    steps:
+      -
+        name: Re-queue capacity-cancelled jobs
+        uses: externpro/externpro/.github/actions/build-retry@main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          run_id: ${{ github.event.workflow_run.id }}
+          run_conclusion: ${{ github.event.workflow_run.conclusion }}
+          created: ${{ github.event.workflow_run.created_at }}
+          attempt: ${{ github.event.workflow_run.run_attempt }}
+          max_age_h: ${{ env.MAX_AGE_H }}
+  resolve:
+    if: >-
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.merged &&
+        contains(github.event.pull_request.labels.*.name, 'release:tag')) ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request')
+    concurrency:
+      group: xpgate-tag
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.r.outputs.go }}
+      merge_sha: ${{ steps.r.outputs.merge_sha }}
+      pr_number: ${{ steps.r.outputs.pr_number }}
+    steps:
+      -
+        name: Resolve merged release:tag PR with green checks
+        id: r
+        uses: externpro/externpro/.github/actions/tag-resolve@26.03
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          event_name: ${{ github.event_name }}
+          pr_num: ${{ github.event.pull_request.number || '' }}
+          wfr_event: ${{ github.event.workflow_run.event || '' }}
+          wfr_conclusion: ${{ github.event.workflow_run.conclusion || '' }}
+          wfr_prs: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          wfr_head_sha: ${{ github.event.workflow_run.head_sha || '' }}
+  tag:
+    needs: resolve
+    if: needs.resolve.outputs.go == 'true'
+    concurrency:
+      group: xpgate-tag
+    permissions:
+      contents: write
+    uses: externpro/externpro/.github/workflows/tag-release.yml@26.03
+    with:
+      merge_sha: ${{ needs.resolve.outputs.merge_sha }}
+      pr_number: ${{ fromJSON(needs.resolve.outputs.pr_number) }}
+    secrets:
+      automation_token: ${{ secrets.XPRO_TOKEN }}

@@ -1,4 +1,4 @@
-name: xpSync externpro
+name: xpSync
 # docs: keep .github/docs/caller-workflows.md (in externpro) in sync when triggers/inputs change
 permissions:
   contents: write
@@ -33,70 +33,15 @@ jobs:
       contents: write
     outputs:
       work: ${{ steps.gate.outputs.work }}
+      pr_labels: ${{ steps.gate.outputs.pr_labels }}
     runs-on: ubuntu-latest
     steps:
       -
-        name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      -
         name: Run xpsync-hook and gate sync
         id: gate
-        shell: bash
+        uses: externpro/externpro/.github/actions/sync-hook@main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          BASE="origin/${{ github.event.repository.default_branch }}"
-          # resume the accumulation branch only when its unmerged delta
-          # merges cleanly onto the default branch — a stale delta that
-          # conflicts would produce unmergeable sync PRs run after run,
-          # and an xpsync fully contained in the default branch has no
-          # delta to resume (resuming it would base the PR on stale
-          # history — a diverged branch that can't merge submodule
-          # bumps); start from the default branch instead (the stale
-          # commits stay on origin/xpsync for manual recovery)
-          if git rev-parse --verify --quiet origin/xpsync >/dev/null \
-             && ! git merge-base --is-ancestor origin/xpsync "${BASE}" \
-             && git merge-tree --write-tree "${BASE}" origin/xpsync >/dev/null 2>&1; then
-            git checkout -B xpsync origin/xpsync
-          else
-            if git rev-parse --verify --quiet origin/xpsync >/dev/null; then
-              echo "origin/xpsync delta conflicts with ${BASE} — starting from default branch"
-            fi
-            git checkout -B xpsync "${BASE}"
-          fi
-          if [ -f .github/xpsync-hook.sh ]; then
-            bash .github/xpsync-hook.sh
-          else
-            echo "no .github/xpsync-hook.sh found"
-          fi
-          work=false
-          if [ "$(git rev-list --count "${BASE}..HEAD")" -gt 0 ]; then
-            work=true
-            # skip the churn if an open xpsync PR already carries these commits
-            while read -r head; do
-              [ -n "${head}" ] || continue
-              git fetch --depth 1 origin "${head}" 2>/dev/null || continue
-              if [ "$(git rev-list --count FETCH_HEAD..HEAD)" -eq 0 ]; then
-                echo "open PR branch ${head} already contains this work"
-                work=false
-                break
-              fi
-            done < <(gh pr list --state open --json headRefName \
-                       --jq '.[].headRefName | select(startswith("xpsync-"))')
-          fi
-          echo "work=${work}" >> "$GITHUB_OUTPUT"
-          if [ "${work}" = "true" ]; then
-            # github.token credentials — this push does not retrigger the
-            # on.push workflow (events from GITHUB_TOKEN don't run workflows).
-            # force-with-lease covers the reset-to-default case above (non-ff
-            # overwrite of the stale delta) and is a no-op for normal pushes
-            git push --force-with-lease origin "HEAD:xpsync"
-          fi
   sync:
     needs: hook
     if: ${{ always() && (github.event_name != 'schedule' || needs.hook.outputs.work == 'true') }}
@@ -106,3 +51,4 @@ jobs:
     with:
       target_ref: ${{ inputs.target_ref || 'main' }}
       release_tag: ${{ inputs.release_tag || false }}
+      pr_labels: ${{ needs.hook.outputs.pr_labels }}
