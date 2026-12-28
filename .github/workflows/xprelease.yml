@@ -10,6 +10,7 @@ on:
   workflow_run:
     workflows: ["xpBuild"]
     types: [completed]
+    branches: ["xpv*"]
   release:
     types: [published]
 # runner jobs keep their own scoped blocks (dispatch-at-tag →
@@ -27,17 +28,11 @@ jobs:
     steps:
       -
         name: Dispatch cascade-seed to externpro
-        env:
-          GH_TOKEN: ${{ secrets.XPRO_TOKEN }}
-        run: |
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::warning::secrets.XPRO_TOKEN not set — release ${{ github.event.release.tag_name }} not reported to the cascade coordinator"
-            exit 0
-          fi
-          gh api repos/externpro/externpro/dispatches \
-            -f event_type=cascade-seed \
-            -f "client_payload[node]=${{ github.event.repository.name }}" \
-            -f "client_payload[tag]=${{ github.event.release.tag_name }}"
+        uses: externpro/externpro/.github/actions/cascade-seed-dispatch@main
+        with:
+          token: ${{ secrets.XPRO_TOKEN }}
+          node: ${{ github.event.repository.name }}
+          tag: ${{ github.event.release.tag_name }}
   dispatch-at-tag:
     if: >-
       github.event_name == 'workflow_run' &&
@@ -49,20 +44,16 @@ jobs:
     steps:
       -
         name: Dispatch xpRelease at tag
-        shell: bash
+        uses: externpro/externpro/.github/actions/release-dispatch-at-tag@main
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
-          TAG_REF: ${{ github.event.workflow_run.head_branch }}
-        run: |
-          set -euo pipefail
-          gh api -X POST "repos/${{ github.repository }}/actions/workflows/xprelease.yml/dispatches" \
-            -f ref="$TAG_REF" \
-            -f inputs[workflow_run_url]="$RUN_URL"
+        with:
+          tag_ref: ${{ github.event.workflow_run.head_branch }}
+          run_url: ${{ github.event.workflow_run.html_url }}
   # Upload build artifacts as release assets
   release-from-build:
     if: github.event_name == 'workflow_dispatch'
-    uses: externpro/externpro/.github/workflows/release-from-build.yml@26.02.8
+    uses: externpro/externpro/.github/workflows/release-from-build.yml@26.03
     with:
       workflow_run_url: ${{ github.event.inputs.workflow_run_url }}
     permissions:
